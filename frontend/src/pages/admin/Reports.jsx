@@ -45,6 +45,9 @@ export default function Reports() {
   const [monthlyMonth, setMonthlyMonth] = useState(new Date().getMonth() + 1);
   const [data, setData] = useState(null);
   const [monthlyData, setMonthlyData] = useState(null);
+  const [editWorkingDays, setEditWorkingDays] = useState(false);
+  const [wdForm, setWdForm] = useState({ totalWorkingDays: '', notes: '' });
+  const [wdSaving, setWdSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState('');
 
@@ -65,6 +68,16 @@ export default function Reports() {
       setMonthlyData(res);
     } catch (err) { alert('Error loading monthly data'); }
     finally { setLoading(false); }
+  };
+
+  const saveWorkingDays = async () => {
+    setWdSaving(true);
+    try {
+      await api.post('/working-days', { year: monthlyYear, month: monthlyMonth, totalWorkingDays: +wdForm.totalWorkingDays, notes: wdForm.notes });
+      setEditWorkingDays(false);
+      loadMonthly();
+    } catch (err) { alert(err.response?.data?.message || 'Error'); }
+    finally { setWdSaving(false); }
   };
 
   const handleMonthSelect = (val) => {
@@ -151,10 +164,44 @@ export default function Reports() {
                   className="px-5 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium disabled:opacity-50">
                   {loading ? 'Loading...' : 'Refresh'}
                 </button>
+                <button onClick={() => { setWdForm({ totalWorkingDays: monthlyData?.workableDays || '', notes: monthlyData?.workingDaysNote || '' }); setEditWorkingDays(true); }}
+                  className="px-4 py-2 border border-gray-200 rounded-lg text-sm hover:bg-gray-50">
+                  ✎ Set Working Days
+                </button>
               </div>
             </div>
           </div>
           {monthlyData && <MonthlyView data={monthlyData} />}
+
+          {/* Set Working Days Modal */}
+          {editWorkingDays && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+              <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
+                <h2 className="text-lg font-semibold">Set Working Days — {new Date(monthlyYear, monthlyMonth - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h2>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Total Working Days</label>
+                  <input type="number" min={1} max={31} value={wdForm.totalWorkingDays}
+                    onChange={e => setWdForm({ ...wdForm, totalWorkingDays: e.target.value })}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    placeholder={`Default Mon-Fri count: ${monthlyData?.workableDays}`} />
+                  <p className="text-xs text-gray-400 mt-1">Override the default Mon–Fri count, e.g. subtract holidays or add weekend workdays.</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
+                  <input value={wdForm.notes} onChange={e => setWdForm({ ...wdForm, notes: e.target.value })}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    placeholder="e.g. Diwali — 2 holidays" />
+                </div>
+                <div className="flex justify-end gap-3 pt-2">
+                  <button onClick={() => setEditWorkingDays(false)} className="px-4 py-2 text-sm border rounded-lg">Cancel</button>
+                  <button onClick={saveWorkingDays} disabled={wdSaving || !wdForm.totalWorkingDays}
+                    className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg disabled:opacity-50">
+                    {wdSaving ? 'Saving...' : 'Save'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -280,7 +327,7 @@ function MonthlyView({ data }) {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
           { label: 'Total Calendar Days', value: data.totalDays, color: 'text-gray-700', bg: 'bg-gray-50' },
-          { label: 'Workable Days (Mon–Fri)', value: data.workableDays, color: 'text-primary-600', bg: 'bg-primary-50' },
+          { label: data.isCustomWorkingDays ? 'Working Days (Custom)' : 'Working Days (Mon–Fri)', value: data.workableDays, color: 'text-primary-600', bg: 'bg-primary-50' },
           { label: 'Total Days Utilised', value: data.totalUtilised, color: 'text-green-600', bg: 'bg-green-50' },
           { label: 'Overall Utilization', value: `${data.overallUtilizationPct}%`, color: 'text-yellow-600', bg: 'bg-yellow-50' },
         ].map(s => (
@@ -292,8 +339,29 @@ function MonthlyView({ data }) {
       </div>
 
       <div className="bg-primary-50 border border-primary-100 rounded-xl px-5 py-3 text-sm text-primary-800">
-        <strong>{data.monthName}</strong> — {data.workableDays} workable days × {data.employeeBreakdown.length} employees = <strong>{data.workableDays * data.employeeBreakdown.length} total available man-days</strong>
+        <strong>{data.monthName}</strong> — {data.workableDays} working days {data.isCustomWorkingDays ? <span className="text-xs bg-primary-200 px-1.5 py-0.5 rounded ml-1">custom</span> : <span className="text-xs text-primary-500">(Mon–Fri)</span>} × {data.employeeBreakdown.length} employees = <strong>{data.workableDays * data.employeeBreakdown.length} total available man-days</strong>
+        {data.workingDaysNote && <span className="ml-2 text-primary-600 text-xs">• {data.workingDaysNote}</span>}
       </div>
+
+      {/* Work type breakdown */}
+      {data.workTypeTotals && (
+        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">
+          <h3 className="font-semibold mb-3">Work Type Breakdown</h3>
+          <div className="grid grid-cols-4 gap-3">
+            {[
+              { key: 'on_site', label: 'On Site', color: '#2563eb' },
+              { key: 'from_office', label: 'From Office', color: '#16a34a' },
+              { key: 'online', label: 'Online', color: '#9333ea' },
+              { key: 'misc', label: 'Misc Work', color: '#d97706' },
+            ].map(wt => (
+              <div key={wt.key} className="text-center p-3 rounded-xl border border-gray-100">
+                <div className="text-2xl font-bold" style={{ color: wt.color }}>{data.workTypeTotals[wt.key] || 0}</div>
+                <div className="text-xs text-gray-400 mt-1">{wt.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Bar chart */}
       {data.employeeBreakdown.length > 0 && (
@@ -331,12 +399,20 @@ function MonthlyView({ data }) {
                 <td className="px-4 py-3 text-gray-500">{e.designation || '-'}</td>
                 <td className="px-4 py-3 font-bold text-primary-700">{e.daysUtilised}</td>
                 <td className="px-4 py-3">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 mb-1">
                     <div className="w-28 bg-gray-100 rounded-full h-2">
                       <div className="bg-primary-500 h-2 rounded-full" style={{ width: `${Math.min(e.utilizationPct, 100)}%` }} />
                     </div>
                     <span className="text-xs text-gray-500">{data.workableDays - e.daysUtilised} remaining</span>
                   </div>
+                  {e.workTypes && (
+                    <div className="flex gap-1.5 text-xs text-gray-400 flex-wrap">
+                      {e.workTypes.on_site > 0 && <span style={{color:'#2563eb'}}>●{e.workTypes.on_site} site</span>}
+                      {e.workTypes.from_office > 0 && <span style={{color:'#16a34a'}}>●{e.workTypes.from_office} office</span>}
+                      {e.workTypes.online > 0 && <span style={{color:'#9333ea'}}>●{e.workTypes.online} online</span>}
+                      {e.workTypes.misc > 0 && <span style={{color:'#d97706'}}>●{e.workTypes.misc} misc</span>}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3">
                   <span className={`font-semibold ${e.utilizationPct >= 80 ? 'text-green-600' : e.utilizationPct >= 50 ? 'text-yellow-600' : 'text-red-500'}`}>

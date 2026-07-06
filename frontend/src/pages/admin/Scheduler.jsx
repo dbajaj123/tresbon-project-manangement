@@ -7,6 +7,18 @@ import api from '../../api/axios';
 
 const localizer = dateFnsLocalizer({ format, parse, startOfWeek: () => startOfWeek(new Date(), { weekStartsOn: 1 }), getDay, locales: {} });
 
+const WORK_TYPES = [
+  { value: 'on_site', label: 'On Site', color: '#2563eb' },
+  { value: 'from_office', label: 'From Office', color: '#16a34a' },
+  { value: 'online', label: 'Online', color: '#9333ea' },
+  { value: 'misc', label: 'Misc Work', color: '#d97706' },
+];
+
+const getWorkTypeColor = (workType, empColor) => {
+  const wt = WORK_TYPES.find(w => w.value === workType);
+  return wt ? wt.color : empColor || '#2563eb';
+};
+
 export default function Scheduler() {
   const [events, setEvents] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -14,7 +26,7 @@ export default function Scheduler() {
   const [modal, setModal] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [form, setForm] = useState({ date: '', employeeId: '', clientId: '', clientStandardId: '', stageId: '', notes: '' });
+  const [form, setForm] = useState({ date: '', employeeId: '', clientId: '', clientStandardId: '', stageId: '', workType: 'on_site', notes: '' });
   const [clientStandards, setClientStandards] = useState([]);
   const [stages, setStages] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -37,6 +49,7 @@ export default function Scheduler() {
       resource: e,
       employeeId: e.employeeId?._id,
       employeeColor: e.employeeId?.color || '#2563eb',
+      workType: e.workType,
     })));
   }, []);
 
@@ -57,26 +70,21 @@ export default function Scheduler() {
 
   const openNew = (slotInfo) => {
     const date = slotInfo?.start || new Date();
-    setForm({ date: format(date, 'yyyy-MM-dd'), employeeId: '', clientId: '', clientStandardId: '', stageId: '', notes: '' });
-    setClientStandards([]);
-    setStages([]);
-    setWarning('');
-    setSelectedEvent(null);
-    setModal(true);
+    setForm({ date: format(date, 'yyyy-MM-dd'), employeeId: '', clientId: '', clientStandardId: '', stageId: '', workType: 'on_site', notes: '' });
+    setClientStandards([]); setStages([]); setWarning(''); setSelectedEvent(null); setModal(true);
   };
 
   const openEdit = (event) => {
     setSelectedEvent(event);
     const r = event.resource;
-    setForm({ date: format(new Date(r.date), 'yyyy-MM-dd'), employeeId: r.employeeId?._id, clientId: r.clientId?._id, clientStandardId: r.clientStandardId, stageId: r.stageId?._id, notes: r.notes || '' });
+    setForm({ date: format(new Date(r.date), 'yyyy-MM-dd'), employeeId: r.employeeId?._id, clientId: r.clientId?._id, clientStandardId: r.clientStandardId, stageId: r.stageId?._id, workType: r.workType || 'on_site', notes: r.notes || '' });
     api.get(`/clients/${r.clientId?._id}`).then(res => {
       const stds = res.data.standards || [];
       setClientStandards(stds);
       const cs = stds.find(s => s._id === r.clientStandardId);
       setStages(cs?.stages || []);
     });
-    setWarning('');
-    setModal(true);
+    setWarning(''); setModal(true);
   };
 
   const handleSave = async () => {
@@ -98,9 +106,7 @@ export default function Scheduler() {
   const handleDelete = async () => {
     if (!selectedEvent) return;
     await api.delete(`/scheduler/${selectedEvent.id}`);
-    setSelectedEvent(null);
-    setModal(false);
-    loadEvents(currentDate);
+    setSelectedEvent(null); setModal(false); loadEvents(currentDate);
   };
 
   return (
@@ -110,15 +116,14 @@ export default function Scheduler() {
           <h1 className="text-2xl font-bold">Scheduler</h1>
           <p className="text-sm text-gray-500">Click any date to assign an employee</p>
         </div>
-        <button onClick={() => openNew(null)}
-          className="bg-primary-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary-700">
+        <button onClick={() => openNew(null)} className="bg-primary-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary-700">
           + New Assignment
         </button>
       </div>
 
-      {/* Employee color legend */}
+      {/* Employee legend */}
       {employees.length > 0 && (
-        <div className="bg-white rounded-xl border border-gray-100 shadow-sm px-4 py-3 mb-4 flex flex-wrap gap-3">
+        <div className="bg-white rounded-xl border border-gray-100 shadow-sm px-4 py-3 mb-3 flex flex-wrap gap-3">
           {employees.map(e => (
             <div key={e._id} className="flex items-center gap-1.5">
               <div className="w-3 h-3 rounded-full border border-gray-200" style={{ backgroundColor: e.color || '#2563eb' }} />
@@ -127,6 +132,17 @@ export default function Scheduler() {
           ))}
         </div>
       )}
+
+      {/* Work type legend */}
+      <div className="bg-white rounded-xl border border-gray-100 shadow-sm px-4 py-3 mb-4 flex flex-wrap gap-4">
+        <span className="text-xs text-gray-400 font-medium mr-1">Work type:</span>
+        {WORK_TYPES.map(wt => (
+          <div key={wt.value} className="flex items-center gap-1.5">
+            <div className="w-3 h-3 rounded" style={{ backgroundColor: wt.color }} />
+            <span className="text-xs text-gray-600">{wt.label}</span>
+          </div>
+        ))}
+      </div>
 
       <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-2" style={{ height: 800 }}>
         <style>{`
@@ -145,10 +161,9 @@ export default function Scheduler() {
           onSelectEvent={openEdit}
           onNavigate={(date) => setCurrentDate(date)}
           popup={false}
-          doShowMoreDrillDown={false}
           eventPropGetter={(event) => ({
             style: {
-              backgroundColor: event.employeeColor || '#2563eb',
+              backgroundColor: getWorkTypeColor(event.workType, event.employeeColor),
               borderRadius: '3px',
               fontSize: '11px',
               border: 'none',
@@ -158,7 +173,8 @@ export default function Scheduler() {
         />
       </div>
 
-      <Modal open={modal} onClose={() => { setModal(false); setSelectedEvent(null); setWarning(''); }} title={selectedEvent ? 'Edit Assignment' : 'New Assignment'}>
+      <Modal open={modal} onClose={() => { setModal(false); setSelectedEvent(null); setWarning(''); }}
+        title={selectedEvent ? 'Edit Assignment' : 'New Assignment'}>
         {warning && <div className="bg-yellow-50 text-yellow-700 text-sm rounded-lg px-4 py-2 mb-4">{warning}</div>}
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -194,13 +210,26 @@ export default function Scheduler() {
               </select>
             </FormField>
           )}
+          <FormField label="Work Type" required>
+            <div className="grid grid-cols-2 gap-2">
+              {WORK_TYPES.map(wt => (
+                <button key={wt.value} type="button"
+                  onClick={() => setForm({ ...form, workType: wt.value })}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm transition-all ${
+                    form.workType === wt.value ? 'border-2 font-medium' : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                  }`}
+                  style={form.workType === wt.value ? { borderColor: wt.color, color: wt.color, backgroundColor: `${wt.color}10` } : {}}>
+                  <div className="w-3 h-3 rounded-sm" style={{ backgroundColor: wt.color }} />
+                  {wt.label}
+                </button>
+              ))}
+            </div>
+          </FormField>
           <FormField label="Notes">
             <input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} className={inputCls} />
           </FormField>
           <div className="flex justify-between items-center pt-2">
-            {selectedEvent
-              ? <button onClick={handleDelete} className="text-sm text-red-500 hover:text-red-700">Delete</button>
-              : <span />}
+            {selectedEvent ? <button onClick={handleDelete} className="text-sm text-red-500 hover:text-red-700">Delete</button> : <span />}
             <div className="flex gap-3">
               <button onClick={() => { setModal(false); setSelectedEvent(null); }} className="px-4 py-2 text-sm border rounded-lg">Cancel</button>
               <button onClick={handleSave} disabled={saving || !form.date || !form.employeeId || !form.clientId}

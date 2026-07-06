@@ -84,3 +84,24 @@ exports.toggleStatus = async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 };
+exports.deleteUser = async (req, res) => {
+  try {
+    const SchedulerEntry = require('../models/SchedulerEntry');
+    const TrainingRecord = require('../models/TrainingRecord');
+    const Expense = require('../models/Expense');
+
+    const user = await User.findOne({ _id: req.params.id, companyId: req.companyId });
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (user.role === 'admin') return res.status(400).json({ message: 'Cannot delete an admin user' });
+
+    // Cascade delete all employee data
+    await SchedulerEntry.deleteMany({ employeeId: user._id, companyId: req.companyId });
+    await TrainingRecord.deleteMany({ employeeId: user._id, companyId: req.companyId });
+    await Expense.deleteMany({ employeeId: user._id, companyId: req.companyId });
+    await user.deleteOne();
+
+    res.json({ message: 'Employee and all associated data deleted' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};

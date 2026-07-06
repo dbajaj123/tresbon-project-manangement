@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, ChevronRight, Pencil } from 'lucide-react';
-import { PageHeader, Modal, FormField, inputCls, StatusBadge } from '../../components/ui/index';
+import { Plus, ChevronRight, Pencil, Trash2 } from 'lucide-react';
+import { PageHeader, Modal, FormField, inputCls, StatusBadge, Confirm } from '../../components/ui/index';
 import api from '../../api/axios';
 
 const PRESET_COLORS = [
@@ -40,6 +40,7 @@ export default function Employees() {
   const [editModal, setEditModal] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [editForm, setEditForm] = useState({});
+  const [deleteId, setDeleteId] = useState(null);
   const [saving, setSaving] = useState(false);
   const navigate = useNavigate();
 
@@ -77,6 +78,14 @@ export default function Employees() {
       load();
     } catch (err) { alert(err.response?.data?.message || 'Error'); }
     finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    try {
+      await api.delete(`/users/${deleteId}`);
+      setDeleteId(null);
+      load();
+    } catch (err) { alert(err.response?.data?.message || 'Error'); }
   };
 
   const EmployeeRow = ({ e, showEdit = true }) => (
@@ -261,6 +270,13 @@ export default function Employees() {
           </div>
         </div>
       </Modal>
+
+      <Confirm
+        open={!!deleteId}
+        message="Delete this employee? This will permanently remove all their scheduler entries, training records and expenses."
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteId(null)}
+      />
     </div>
   );
 }

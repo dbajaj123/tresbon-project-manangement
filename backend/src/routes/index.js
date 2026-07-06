@@ -10,6 +10,7 @@ const userCtrl = require('../controllers/userController');
 const clientCtrl = require('../controllers/clientController');
 const poolCtrl = require('../controllers/poolController');
 const schedulerCtrl = require('../controllers/schedulerController');
+const workingDaysCtrl = require('../controllers/workingDaysController');
 const trainingCtrl = require('../controllers/trainingController');
 const expenseCtrl = require('../controllers/expenseController');
 const reportCtrl = require('../controllers/reportController');
@@ -35,6 +36,7 @@ router.post('/users', ...scoped, requireRole('admin', 'superadmin'), userCtrl.cr
 router.get('/users/:id', ...scoped, userCtrl.getOne);
 router.put('/users/:id', ...scoped, requireRole('admin', 'superadmin'), userCtrl.update);
 router.patch('/users/:id/toggle-status', ...scoped, requireRole('admin', 'superadmin'), userCtrl.toggleStatus);
+router.delete('/users/:id', ...scoped, requireRole('admin', 'superadmin'), userCtrl.deleteUser);
 
 // ---- STANDARDS POOL ----
 router.get('/standards', ...scoped, poolCtrl.listStandards);
@@ -89,5 +91,10 @@ router.get('/reports/employee/pdf', ...scoped, reportCtrl.exportEmployeePDF);
 router.get('/reports/expenses/pdf', ...scoped, reportCtrl.exportExpensePDF);
 router.get('/reports/expenses/excel', ...scoped, reportCtrl.exportExpenseExcel);
 router.get('/reports/monthly', ...scoped, reportCtrl.monthlyWorkdays);
+
+// ---- WORKING DAYS ----
+router.get('/working-days', ...scoped, workingDaysCtrl.get);
+router.post('/working-days', ...scoped, requireRole('admin', 'superadmin'), workingDaysCtrl.set);
+router.get('/working-days/year', ...scoped, workingDaysCtrl.listYear);
 
 module.exports = router;
