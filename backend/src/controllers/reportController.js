@@ -109,7 +109,6 @@ async function buildEmployeeReport(companyId, employeeId, startDate, endDate) {
     .populate('stageId', 'name')
     .sort({ date: 1 });
 
-  // workType breakdown for this employee
   const workTypeSummary = { on_site: 0, from_office: 0, online: 0, misc: 0 };
   entries.forEach(e => { if (e.workType) workTypeSummary[e.workType] = (workTypeSummary[e.workType] || 0) + 1; });
 
@@ -154,6 +153,7 @@ async function buildEmployeeReport(companyId, employeeId, startDate, endDate) {
     trainings,
     expenses,
     totalExpenses,
+    workTypeSummary,
   };
 }
 
@@ -503,20 +503,17 @@ exports.exportEmployeePDF = async (req, res) => {
     if (data.workTypeSummary && Object.values(data.workTypeSummary).some(v => v > 0)) {
       sectionTitle(doc, 'Work Type Breakdown');
       const wtDefs = [
-        { key: 'on_site', label: 'On Site', color: '#2563eb' },
-        { key: 'from_office', label: 'From Office', color: '#16a34a' },
-        { key: 'online', label: 'Online', color: '#9333ea' },
-        { key: 'misc', label: 'Misc Work', color: '#d97706' },
+        { key: 'on_site', label: 'On Site' }, { key: 'from_office', label: 'From Office' },
+        { key: 'online', label: 'Online' }, { key: 'misc', label: 'Misc Work' },
       ];
-      const total = Object.values(data.workTypeSummary).reduce((a, v) => a + v, 0);
+      const wtTotal = Object.values(data.workTypeSummary).reduce((a, v) => a + v, 0);
       wtDefs.forEach(wt => {
         const count = data.workTypeSummary[wt.key] || 0;
-        const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-        barRow(doc, wt.label, null, pct, `${count} day(s) — ${pct}%`);
+        const pct = wtTotal > 0 ? Math.round((count / wtTotal) * 100) : 0;
+        barRow(doc, wt.label, null, pct, count + ' day(s) — ' + pct + '%');
       });
       doc.moveDown(0.5);
     }
-
     if (data.monthlyBreakdown.length > 0) {
       sectionTitle(doc, 'Monthly Breakdown');
       const maxDays = Math.max(...data.monthlyBreakdown.map(m => m.days), 1);
@@ -694,13 +691,10 @@ exports.monthlyWorkdays = async (req, res) => {
   try {
     const { year, month } = req.query;
     if (!year || !month) return res.status(400).json({ message: 'year and month required' });
-
     const y = parseInt(year), m = parseInt(month);
     const startDate = new Date(y, m - 1, 1);
     const endDate = new Date(y, m, 0);
     const totalDays = endDate.getDate();
-
-    // Use admin-set working days if available, else count Mon-Fri
     let workableDays;
     let workingDaysNote = '';
     const wdRecord = await WorkingDays.findOne({ companyId: req.companyId, year: y, month: m });
@@ -714,59 +708,40 @@ exports.monthlyWorkdays = async (req, res) => {
         if (day !== 0 && day !== 6) workableDays++;
       }
     }
-
     const entries = await SchedulerEntry.find({
       companyId: req.companyId,
       date: { $gte: startDate, $lte: endDate },
     }).populate('employeeId', 'name designation color');
-
     const totalUtilised = entries.length;
-
-    // workType breakdown totals
     const workTypeTotals = { on_site: 0, from_office: 0, online: 0, misc: 0 };
     entries.forEach(e => { if (e.workType) workTypeTotals[e.workType] = (workTypeTotals[e.workType] || 0) + 1; });
-
-    // Per employee breakdown
     const empMap = {};
     entries.forEach(e => {
       if (!e.employeeId) return;
       const empId = e.employeeId._id.toString();
       if (!empMap[empId]) {
         empMap[empId] = {
-          _id: empId,
-          name: e.employeeId.name,
-          designation: e.employeeId.designation,
-          color: e.employeeId.color,
-          daysUtilised: 0,
-          workTypes: { on_site: 0, from_office: 0, online: 0, misc: 0 },
+          _id: empId, name: e.employeeId.name, designation: e.employeeId.designation, color: e.employeeId.color,
+          daysUtilised: 0, workTypes: { on_site: 0, from_office: 0, online: 0, misc: 0 },
         };
       }
       empMap[empId].daysUtilised++;
       if (e.workType) empMap[empId].workTypes[e.workType] = (empMap[empId].workTypes[e.workType] || 0) + 1;
     });
-
     const allEmployees = await User.find({
       companyId: req.companyId, role: 'employee', status: 'active',
       $or: [{ dateOfLeaving: null }, { dateOfLeaving: { $gt: new Date() } }]
     }).select('name designation color');
-
     const fullBreakdown = allEmployees.map(e => {
       const found = empMap[e._id.toString()];
-      return found || {
-        _id: e._id, name: e.name, designation: e.designation, color: e.color,
-        daysUtilised: 0, utilizationPct: 0,
-        workTypes: { on_site: 0, from_office: 0, online: 0, misc: 0 },
-      };
-    }).map(e => ({
-      ...e,
-      utilizationPct: workableDays > 0 ? Math.round((e.daysUtilised / workableDays) * 100) : 0,
-    })).sort((a, b) => b.daysUtilised - a.daysUtilised);
-
+      return found || { _id: e._id, name: e.name, designation: e.designation, color: e.color,
+        daysUtilised: 0, workTypes: { on_site: 0, from_office: 0, online: 0, misc: 0 } };
+    }).map(e => ({ ...e, utilizationPct: workableDays > 0 ? Math.round((e.daysUtilised / workableDays) * 100) : 0 }))
+      .sort((a, b) => b.daysUtilised - a.daysUtilised);
     res.json({
       year: y, month: m,
       monthName: startDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
-      totalDays, workableDays, workingDaysNote,
-      isCustomWorkingDays: !!wdRecord,
+      totalDays, workableDays, workingDaysNote, isCustomWorkingDays: !!wdRecord,
       totalUtilised, workTypeTotals,
       overallUtilizationPct: workableDays > 0 ? Math.round((totalUtilised / (workableDays * (fullBreakdown.length || 1))) * 100) : 0,
       employeeBreakdown: fullBreakdown,
@@ -774,16 +749,4 @@ exports.monthlyWorkdays = async (req, res) => {
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
-};    entries.forEach(e => {
-      if (!e.employeeId) return;
-      const empId = e.employeeId._id.toString();
-      if (!empMap[empId]) {
-        empMap[empId] = {
-          _id: empId,
-          name: e.employeeId.name,
-          designation: e.employeeId.designation,
-          daysUtilised: 0,
-        };
-      }
-      empMap[empId].daysUtilised++;
-    });
+};
