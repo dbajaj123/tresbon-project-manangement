@@ -33,8 +33,16 @@ export default function Scheduler() {
   const [warning, setWarning] = useState('');
 
   useEffect(() => {
-    api.get('/users?role=employee').then(r => setEmployees(r.data));
     api.get('/clients').then(r => setClients(r.data.filter(c => c.status === 'active')));
+  }, []);
+
+  // Employees who were active during the viewed month — so an employee who left
+  // mid-month still appears for that month and earlier ones, but not later months.
+  const loadEmployeesForMonth = useCallback(async (date) => {
+    const month = date.getMonth() + 1;
+    const year = date.getFullYear();
+    const { data } = await api.get(`/users?role=employee&month=${month}&year=${year}`);
+    setEmployees(data);
   }, []);
 
   const loadEvents = useCallback(async (date) => {
@@ -53,7 +61,10 @@ export default function Scheduler() {
     })));
   }, []);
 
-  useEffect(() => { loadEvents(currentDate); }, [currentDate, loadEvents]);
+  useEffect(() => {
+    loadEvents(currentDate);
+    loadEmployeesForMonth(currentDate);
+  }, [currentDate, loadEvents, loadEmployeesForMonth]);
 
   const onClientChange = async (clientId) => {
     setForm(f => ({ ...f, clientId, clientStandardId: '', stageId: '' }));
@@ -185,6 +196,9 @@ export default function Scheduler() {
               <select value={form.employeeId} onChange={e => setForm({ ...form, employeeId: e.target.value })} className={selectCls}>
                 <option value="">Select employee...</option>
                 {employees.map(e => <option key={e._id} value={e._id}>{e.name}</option>)}
+                {selectedEvent && form.employeeId && !employees.some(e => e._id === form.employeeId) && (
+                  <option value={form.employeeId}>{selectedEvent.resource?.employeeId?.name || 'Former employee'}</option>
+                )}
               </select>
             </FormField>
           </div>

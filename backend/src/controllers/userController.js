@@ -1,22 +1,56 @@
 const User = require('../models/User');
 
-// Helper: filter out employees who have left
-const activeFilter = () => ({
+// Helper: filter out employees who had already left as of a given reference date.
+// Defaults to "now" so existing callers behave exactly as before, but callers that
+// care about a specific month (e.g. Scheduler, monthly reports) can pass ?asOf=YYYY-MM-DD
+// (or ?month=&year=) so past months still show employees who later left, while future
+// months correctly exclude them.
+const activeFilter = (asOf) => ({
   $or: [
     { dateOfLeaving: null },
-    { dateOfLeaving: { $gt: new Date() } },
+    { dateOfLeaving: { $gt: asOf } },
   ]
 });
+
+// Resolve the reference date to check "active" against, from query params.
+// Priority: explicit asOf date > month+year (uses END of that month) > now.
+const resolveAsOfDate = (query) => {
+  if (query.asOf) {
+    const d = new Date(query.asOf);
+    if (!isNaN(d)) return d;
+  }
+  if (query.month && query.year) {
+    const y = parseInt(query.year, 10);
+    const m = parseInt(query.month, 10); // 1-12
+    if (!isNaN(y) && !isNaN(m)) {
+      // last day of that month, end of day, so an employee who left mid-month
+      // still shows for that same month
+      return new Date(y, m, 0, 23, 59, 59, 999);
+    }
+  }
+  return new Date();
+};
 
 exports.list = async (req, res) => {
   try {
     const filter = { companyId: req.companyId };
     if (req.query.role) filter.role = req.query.role;
 
-    // If fetching employees, exclude those who have left (unless ?includeLeft=true)
+    // If fetching employees, exclude those who had left as of the reference date
+    // (unless ?includeLeft=true is explicitly requested, e.g. Employees admin page)
     if (req.query.role === 'employee' && req.query.includeLeft !== 'true') {
-      filter.status = 'active';
-      Object.assign(filter, activeFilter());
+      const asOf = resolveAsOfDate(req.query);
+      // Employees who left on/before the reference date should not be selectable,
+      // but a leaving date in the future relative to asOf, or no leaving date, is fine.
+      // status:'active' is intentionally NOT enforced here when a specific asOf/month
+      // is requested, since "inactive" flips automatically once dateOfLeaving passes
+      // today — the historical view should still be governed by the leaving date only.
+      if (req.query.asOf || (req.query.month && req.query.year)) {
+        Object.assign(filter, activeFilter(asOf));
+      } else {
+        filter.status = 'active';
+        Object.assign(filter, activeFilter(asOf));
+      }
     }
 
     const users = await User.find(filter).select('-password').sort({ name: 1 });
@@ -84,6 +118,9 @@ exports.toggleStatus = async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 };
+exports.activeFilter = activeFilter;
+exports.resolveAsOfDate = resolveAsOfDate;
+
 exports.deleteUser = async (req, res) => {
   try {
     const SchedulerEntry = require('../models/SchedulerEntry');

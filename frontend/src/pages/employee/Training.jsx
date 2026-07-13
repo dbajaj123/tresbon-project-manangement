@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { GraduationCap } from 'lucide-react';
+import { GraduationCap, FileText } from 'lucide-react';
 import api from '../../api/axios';
 
 export default function EmpTraining() {
@@ -38,9 +38,16 @@ export default function EmpTraining() {
                 <td className="px-4 py-3 text-gray-600">{t.duration || '-'}</td>
                 <td className="px-4 py-3 text-gray-600">{t.trainerName || '-'}</td>
                 <td className="px-4 py-3">
-                  {t.certificateIssued
-                    ? <span className="text-xs font-medium bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Issued</span>
-                    : <span className="text-xs text-gray-400">No</span>}
+                  {t.certificateFile ? (
+                    <a href={`/uploads/${t.certificateFile}`} target="_blank" rel="noreferrer"
+                      className="text-xs font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1">
+                      <FileText size={13} /> View Certificate
+                    </a>
+                  ) : t.certificateIssued ? (
+                    <span className="text-xs font-medium bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Issued</span>
+                  ) : (
+                    <span className="text-xs text-gray-400">No</span>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-gray-600">
                   {t.expiryDate ? (

@@ -8,6 +8,7 @@ const trainingRecordSchema = new mongoose.Schema({
   date: { type: Date, required: true },
   trainerName: { type: String, trim: true },
   certificateIssued: { type: Boolean, default: false },
+  certificateFile: { type: String, default: null }, // uploaded file path
   expiryDate: { type: Date },
 }, { timestamps: true });
 

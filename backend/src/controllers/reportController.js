@@ -7,6 +7,7 @@ const Expense = require('../models/Expense');
 const PDFDocument = require('pdfkit');
 const WorkingDays = require('../models/WorkingDays');
 const ExcelJS = require('exceljs');
+const { activeFilter: employeeActiveAsOfFilter } = require('./userController');
 
 // ---- DATA BUILDERS ----
 
@@ -728,9 +729,11 @@ exports.monthlyWorkdays = async (req, res) => {
       empMap[empId].daysUtilised++;
       if (e.workType) empMap[empId].workTypes[e.workType] = (empMap[empId].workTypes[e.workType] || 0) + 1;
     });
+    // Active "as of" the last day of the viewed month, not today — so past months
+    // still show employees who have since left, and future months correctly exclude them.
     const allEmployees = await User.find({
-      companyId: req.companyId, role: 'employee', status: 'active',
-      $or: [{ dateOfLeaving: null }, { dateOfLeaving: { $gt: new Date() } }]
+      companyId: req.companyId, role: 'employee',
+      ...employeeActiveAsOfFilter(endDate),
     }).select('name designation color');
     const fullBreakdown = allEmployees.map(e => {
       const found = empMap[e._id.toString()];

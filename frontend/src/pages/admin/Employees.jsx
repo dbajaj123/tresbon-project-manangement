@@ -118,6 +118,10 @@ export default function Employees() {
             }} className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded">
               <Pencil size={14} />
             </button>
+            <button onClick={() => setDeleteId(e._id)}
+              className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded">
+              <Trash2 size={14} />
+            </button>
             <button onClick={() => navigate(`/admin/employees/${e._id}`)} className="text-gray-400">
               <ChevronRight size={16} />
             </button>

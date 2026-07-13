@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, XCircle, Paperclip } from 'lucide-react';
+import { CheckCircle2, XCircle, Paperclip, Banknote, Undo2 } from 'lucide-react';
 import { PageHeader, Modal, FormField, inputCls, selectCls, StatusBadge } from '../../components/ui/index';
 import api from '../../api/axios';
 
@@ -12,16 +12,21 @@ export default function ExpensesAdmin() {
   const [filters, setFilters] = useState({ employeeId: '', clientId: '', status: '', startDate: '', endDate: '' });
   const [rejectModal, setRejectModal] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [reimburseModal, setReimburseModal] = useState(null);
+  const [reimburseRef, setReimburseRef] = useState('');
+  const [summary, setSummary] = useState(null);
 
   const load = async () => {
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([k, v]) => v && params.append(k, v));
     const { data } = await api.get(`/expenses?${params}`);
     setExpenses(data);
+    const { data: summaryData } = await api.get(`/expenses/summary?${params}`);
+    setSummary(summaryData);
   };
 
   useEffect(() => {
-    api.get('/users?role=employee').then(r => setEmployees(r.data));
+    api.get('/users?role=employee&includeLeft=true').then(r => setEmployees(r.data));
     api.get('/clients').then(r => setClients(r.data));
   }, []);
 
@@ -32,6 +37,11 @@ export default function ExpensesAdmin() {
     load();
   };
 
+  const handleReimburse = async (id, reimbursed, reference) => {
+    await api.patch(`/expenses/${id}/reimburse`, { reimbursed, reimbursementReference: reference });
+    load();
+  };
+
   const total = expenses.reduce((a, e) => a + e.amount, 0);
 
   return (
@@ -39,7 +49,7 @@ export default function ExpensesAdmin() {
       <PageHeader title="Expenses" subtitle="Review and approve employee expenses" />
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 mb-4 grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 mb-4 grid grid-cols-2 md:grid-cols-6 gap-3">
         <select value={filters.employeeId} onChange={e => setFilters({ ...filters, employeeId: e.target.value })} className={selectCls}>
           <option value="">All Employees</option>
           {employees.map(e => <option key={e._id} value={e._id}>{e.name}</option>)}
@@ -54,9 +64,40 @@ export default function ExpensesAdmin() {
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
         </select>
+        <select value={filters.reimbursementType || ''} onChange={e => setFilters({ ...filters, reimbursementType: e.target.value })} className={selectCls}>
+          <option value="">All Reimbursement Types</option>
+          <option value="reimbursable">Reimbursable</option>
+          <option value="non_reimbursable">Non Reimbursable</option>
+        </select>
         <input type="date" value={filters.startDate} onChange={e => setFilters({ ...filters, startDate: e.target.value })} className={inputCls} placeholder="From" />
         <input type="date" value={filters.endDate} onChange={e => setFilters({ ...filters, endDate: e.target.value })} className={inputCls} placeholder="To" />
       </div>
+
+      {/* Period summary: submitted / approved / reimbursed */}
+      {summary && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+          <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
+            <div className="text-xs text-gray-400 mb-1">Total Claims Submitted</div>
+            <div className="text-lg font-bold">₹{summary.submittedAmount.toLocaleString()}</div>
+            <div className="text-xs text-gray-400">{summary.submittedCount} claim(s)</div>
+          </div>
+          <div className="bg-green-50 rounded-xl p-4 border border-gray-100">
+            <div className="text-xs text-gray-400 mb-1">Approved for Period</div>
+            <div className="text-lg font-bold">₹{summary.approvedAmount.toLocaleString()}</div>
+            <div className="text-xs text-gray-400">{summary.approvedCount} claim(s)</div>
+          </div>
+          <div className="bg-blue-50 rounded-xl p-4 border border-gray-100">
+            <div className="text-xs text-gray-400 mb-1">Reimbursed for Period</div>
+            <div className="text-lg font-bold">₹{summary.reimbursedAmount.toLocaleString()}</div>
+            <div className="text-xs text-gray-400">{summary.reimbursedCount} claim(s)</div>
+          </div>
+          <div className="bg-yellow-50 rounded-xl p-4 border border-gray-100">
+            <div className="text-xs text-gray-400 mb-1">Awaiting Reimbursement</div>
+            <div className="text-lg font-bold">₹{summary.awaitingReimbursementAmount.toLocaleString()}</div>
+            <div className="text-xs text-gray-400">{summary.awaitingReimbursementCount} claim(s)</div>
+          </div>
+        </div>
+      )}
 
       {/* Summary */}
       <div className="bg-primary-50 border border-primary-100 rounded-xl px-5 py-3 mb-4 flex items-center justify-between">
@@ -69,7 +110,7 @@ export default function ExpensesAdmin() {
         <table className="w-full text-sm">
           <thead className="bg-gray-50 border-b">
             <tr>
-              {['Date', 'Employee', 'Client', 'Type', 'Amount', 'Description', 'Bill', 'Status', 'Actions'].map(h => (
+              {['Date', 'Employee', 'Client', 'Type', 'Reimbursement', 'Amount', 'Description', 'Bill', 'Status', 'Reimbursed', 'Actions'].map(h => (
                 <th key={h} className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{h}</th>
               ))}
             </tr>
@@ -81,6 +122,11 @@ export default function ExpensesAdmin() {
                 <td className="px-4 py-3 font-medium">{e.employeeId?.name}</td>
                 <td className="px-4 py-3 text-gray-600">{e.clientId?.name || '-'}</td>
                 <td className="px-4 py-3 text-gray-600 capitalize">{e.type.replace('_', ' ')}</td>
+                <td className="px-4 py-3">
+                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${e.reimbursementType === 'non_reimbursable' ? 'bg-gray-100 text-gray-500' : 'bg-blue-50 text-blue-600'}`}>
+                    {e.reimbursementType === 'non_reimbursable' ? 'Non Reimb.' : 'Reimbursable'}
+                  </span>
+                </td>
                 <td className="px-4 py-3 font-medium">₹{e.amount.toLocaleString()}</td>
                 <td className="px-4 py-3 text-gray-600 max-w-xs truncate">{e.description || '-'}</td>
                 <td className="px-4 py-3">
@@ -92,6 +138,28 @@ export default function ExpensesAdmin() {
                   ) : <span className="text-gray-300">—</span>}
                 </td>
                 <td className="px-4 py-3"><StatusBadge status={e.status} /></td>
+                <td className="px-4 py-3">
+                  {e.status === 'approved' && e.reimbursementType !== 'non_reimbursable' ? (
+                    e.isReimbursed ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-green-600">
+                          {e.reimbursedAt ? new Date(e.reimbursedAt).toLocaleDateString() : 'Reimbursed'}
+                        </span>
+                        <button onClick={() => handleReimburse(e._id, false)} title="Undo reimbursement"
+                          className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded">
+                          <Undo2 size={13} />
+                        </button>
+                      </div>
+                    ) : (
+                      <button onClick={() => { setReimburseModal(e._id); setReimburseRef(''); }}
+                        className="text-xs font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1">
+                        <Banknote size={14} /> Mark Reimbursed
+                      </button>
+                    )
+                  ) : (
+                    <span className="text-xs text-gray-300">—</span>
+                  )}
+                </td>
                 <td className="px-4 py-3">
                   {e.status === 'pending' && (
                     <div className="flex gap-1">
@@ -112,7 +180,7 @@ export default function ExpensesAdmin() {
               </tr>
             ))}
             {expenses.length === 0 && (
-              <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">No expenses found</td></tr>
+              <tr><td colSpan={11} className="px-4 py-8 text-center text-gray-400">No expenses found</td></tr>
             )}
           </tbody>
         </table>
@@ -129,6 +197,22 @@ export default function ExpensesAdmin() {
             <button onClick={() => { handleAction(rejectModal, 'reject', rejectReason); setRejectModal(null); }}
               className="px-4 py-2 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700">
               Reject
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Mark Reimbursed Modal */}
+      <Modal open={!!reimburseModal} onClose={() => setReimburseModal(null)} title="Mark as Reimbursed" size="sm">
+        <div className="space-y-4">
+          <FormField label="Payment reference (optional)">
+            <input value={reimburseRef} onChange={e => setReimburseRef(e.target.value)} className={inputCls} placeholder="e.g. UTR / cheque number" />
+          </FormField>
+          <div className="flex justify-end gap-3">
+            <button onClick={() => setReimburseModal(null)} className="px-4 py-2 text-sm border rounded-lg">Cancel</button>
+            <button onClick={() => { handleReimburse(reimburseModal, true, reimburseRef); setReimburseModal(null); }}
+              className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700">
+              Confirm Reimbursed
             </button>
           </div>
         </div>

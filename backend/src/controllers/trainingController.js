@@ -18,7 +18,9 @@ exports.list = async (req, res) => {
 
 exports.create = async (req, res) => {
   try {
-    const record = await TrainingRecord.create({ ...req.body, companyId: req.companyId });
+    const data = { ...req.body, companyId: req.companyId };
+    if (req.file) data.certificateFile = req.file.filename;
+    const record = await TrainingRecord.create(data);
     res.status(201).json(record);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -27,13 +29,24 @@ exports.create = async (req, res) => {
 
 exports.update = async (req, res) => {
   try {
-    const record = await TrainingRecord.findOneAndUpdate(
-      { _id: req.params.id, companyId: req.companyId },
-      req.body,
-      { new: true }
-    );
+    const record = await TrainingRecord.findOne({ _id: req.params.id, companyId: req.companyId });
     if (!record) return res.status(404).json({ message: 'Record not found' });
+    Object.assign(record, req.body);
+    if (req.file) record.certificateFile = req.file.filename;
+    await record.save();
     res.json(record);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+exports.getCertificate = async (req, res) => {
+  try {
+    const path = require('path');
+    const record = await TrainingRecord.findOne({ _id: req.params.id, companyId: req.companyId });
+    if (!record || !record.certificateFile) return res.status(404).json({ message: 'Certificate not found' });
+    const filePath = path.join(__dirname, '../../uploads', record.certificateFile);
+    res.sendFile(filePath);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

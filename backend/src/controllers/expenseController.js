@@ -8,6 +8,7 @@ exports.list = async (req, res) => {
     if (req.query.employeeId && req.user.role === 'admin') filter.employeeId = req.query.employeeId;
     if (req.query.clientId) filter.clientId = req.query.clientId;
     if (req.query.status) filter.status = req.query.status;
+    if (req.query.reimbursementType) filter.reimbursementType = req.query.reimbursementType;
     if (req.query.startDate && req.query.endDate) {
       filter.date = { $gte: new Date(req.query.startDate), $lte: new Date(req.query.endDate) };
     }
@@ -63,6 +64,28 @@ exports.update = async (req, res) => {
   }
 };
 
+exports.remove = async (req, res) => {
+  try {
+    const expense = await Expense.findOne({ _id: req.params.id, companyId: req.companyId });
+    if (!expense) return res.status(404).json({ message: 'Expense not found' });
+
+    // Only owner can delete, and only if still pending (admins can delete any)
+    if (req.user.role === 'employee') {
+      if (expense.employeeId.toString() !== req.user._id.toString()) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
+      if (expense.status !== 'pending') {
+        return res.status(400).json({ message: 'Cannot delete a processed expense' });
+      }
+    }
+
+    await expense.deleteOne();
+    res.json({ message: 'Expense deleted' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 exports.approve = async (req, res) => {
   try {
     const { action, rejectionReason } = req.body; // action: 'approve' | 'reject'
@@ -81,6 +104,89 @@ exports.approve = async (req, res) => {
     }
     await expense.save();
     res.json(expense);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Mark an approved expense as reimbursed (or undo it)
+exports.markReimbursed = async (req, res) => {
+  try {
+    const { reimbursed, reimbursementReference } = req.body; // reimbursed: true | false
+    const expense = await Expense.findOne({ _id: req.params.id, companyId: req.companyId });
+    if (!expense) return res.status(404).json({ message: 'Expense not found' });
+    if (expense.status !== 'approved') {
+      return res.status(400).json({ message: 'Only approved expenses can be marked as reimbursed' });
+    }
+
+    if (reimbursed === false) {
+      expense.isReimbursed = false;
+      expense.reimbursedAt = null;
+      expense.reimbursedBy = null;
+      expense.reimbursementReference = null;
+    } else {
+      expense.isReimbursed = true;
+      expense.reimbursedAt = new Date();
+      expense.reimbursedBy = req.user._id;
+      if (reimbursementReference !== undefined) expense.reimbursementReference = reimbursementReference;
+    }
+    await expense.save();
+    res.json(expense);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Totals for a period: submitted, approved, reimbursed
+exports.summary = async (req, res) => {
+  try {
+    const filter = { companyId: req.companyId };
+    if (req.user.role === 'employee') filter.employeeId = req.user._id;
+    if (req.query.employeeId && req.user.role !== 'employee') filter.employeeId = req.query.employeeId;
+    if (req.query.clientId) filter.clientId = req.query.clientId;
+    if (req.query.reimbursementType) filter.reimbursementType = req.query.reimbursementType;
+    if (req.query.startDate && req.query.endDate) {
+      filter.date = { $gte: new Date(req.query.startDate), $lte: new Date(req.query.endDate) };
+    }
+
+    const expenses = await Expense.find(filter);
+
+    const totals = expenses.reduce((acc, e) => {
+      acc.submittedCount += 1;
+      acc.submittedAmount += e.amount;
+      if (e.status === 'approved' || e.status === 'rejected') {
+        // no-op, tracked below
+      }
+      if (e.status === 'approved') {
+        acc.approvedCount += 1;
+        acc.approvedAmount += e.amount;
+        if (e.isReimbursed) {
+          acc.reimbursedCount += 1;
+          acc.reimbursedAmount += e.amount;
+        } else {
+          acc.awaitingReimbursementCount += 1;
+          acc.awaitingReimbursementAmount += e.amount;
+        }
+      }
+      if (e.status === 'pending') {
+        acc.pendingCount += 1;
+        acc.pendingAmount += e.amount;
+      }
+      if (e.status === 'rejected') {
+        acc.rejectedCount += 1;
+        acc.rejectedAmount += e.amount;
+      }
+      return acc;
+    }, {
+      submittedCount: 0, submittedAmount: 0,
+      pendingCount: 0, pendingAmount: 0,
+      approvedCount: 0, approvedAmount: 0,
+      rejectedCount: 0, rejectedAmount: 0,
+      reimbursedCount: 0, reimbursedAmount: 0,
+      awaitingReimbursementCount: 0, awaitingReimbursementAmount: 0,
+    });
+
+    res.json(totals);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

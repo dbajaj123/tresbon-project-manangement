@@ -71,15 +71,19 @@ router.delete('/scheduler/:id', ...scoped, schedulerCtrl.remove);
 
 // ---- TRAINING ----
 router.get('/training', ...scoped, trainingCtrl.list);
-router.post('/training', ...scoped, requireRole('admin', 'superadmin'), trainingCtrl.create);
-router.put('/training/:id', ...scoped, requireRole('admin', 'superadmin'), trainingCtrl.update);
+router.post('/training', ...scoped, requireRole('admin', 'superadmin'), upload.single('certificate'), trainingCtrl.create);
+router.put('/training/:id', ...scoped, requireRole('admin', 'superadmin'), upload.single('certificate'), trainingCtrl.update);
 router.delete('/training/:id', ...scoped, requireRole('admin', 'superadmin'), trainingCtrl.remove);
+router.get('/training/:id/certificate', ...scoped, trainingCtrl.getCertificate);
 
 // ---- EXPENSES ----
 router.get('/expenses', ...scoped, expenseCtrl.list);
+router.get('/expenses/summary', ...scoped, expenseCtrl.summary);
 router.post('/expenses', ...scoped, upload.single('bill'), expenseCtrl.create);
 router.put('/expenses/:id', ...scoped, upload.single('bill'), expenseCtrl.update);
+router.delete('/expenses/:id', ...scoped, expenseCtrl.remove);
 router.patch('/expenses/:id/action', ...scoped, requireRole('admin', 'superadmin'), expenseCtrl.approve);
+router.patch('/expenses/:id/reimburse', ...scoped, requireRole('admin', 'superadmin'), expenseCtrl.markReimbursed);
 router.get('/expenses/:id/attachment', ...scoped, expenseCtrl.getAttachment);
 
 // ---- REPORTS ----
