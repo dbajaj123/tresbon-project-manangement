@@ -79,7 +79,9 @@ export default function EmpExpenses() {
   const total = expenses.reduce((a, e) => a + e.amount, 0);
   const approved = expenses.filter(e => e.status === 'approved').reduce((a, e) => a + e.amount, 0);
   const pending = expenses.filter(e => e.status === 'pending').reduce((a, e) => a + e.amount, 0);
-  const reimbursed = expenses.filter(e => e.status === 'approved' && e.isReimbursed).reduce((a, e) => a + e.amount, 0);
+  const approvedReimbursements = expenses.filter(e => e.status === 'approved' && e.reimbursementType !== 'non_reimbursable');
+  const reimbursed = approvedReimbursements.filter(e => e.isReimbursed).reduce((a, e) => a + e.amount, 0);
+  const awaitingReimbursement = approvedReimbursements.filter(e => !e.isReimbursed).reduce((a, e) => a + e.amount, 0);
 
   return (
     <div>
@@ -93,12 +95,13 @@ export default function EmpExpenses() {
       />
 
       {/* Summary */}
-      <div className="grid grid-cols-4 gap-3 mb-4">
+      <div className="grid grid-cols-2 gap-3 mb-4 lg:grid-cols-5">
         {[
           { label: 'Total Submitted', value: total, color: 'bg-gray-50' },
           { label: 'Approved', value: approved, color: 'bg-green-50' },
           { label: 'Pending', value: pending, color: 'bg-yellow-50' },
           { label: 'Reimbursed', value: reimbursed, color: 'bg-blue-50' },
+          { label: 'Awaiting Reimbursement', value: awaitingReimbursement, color: 'bg-yellow-50' },
         ].map(s => (
           <div key={s.label} className={`${s.color} rounded-xl p-4 border border-gray-100`}>
             <div className="text-xs text-gray-400 mb-1">{s.label}</div>
@@ -141,7 +144,7 @@ export default function EmpExpenses() {
                   )}
                 </td>
                 <td className="px-4 py-3">
-                  {e.status === 'approved' ? (
+                  {e.status === 'approved' && e.reimbursementType !== 'non_reimbursable' ? (
                     e.isReimbursed
                       ? <span className="text-xs font-medium text-green-600">{e.reimbursedAt ? new Date(e.reimbursedAt).toLocaleDateString() : 'Yes'}</span>
                       : <span className="text-xs text-gray-400">Awaiting</span>

@@ -14,6 +14,8 @@ export default function ExpensesAdmin() {
   const [rejectReason, setRejectReason] = useState('');
   const [reimburseModal, setReimburseModal] = useState(null);
   const [reimburseRef, setReimburseRef] = useState('');
+  const [savingReimbursement, setSavingReimbursement] = useState(false);
+  const [reimbursementError, setReimbursementError] = useState('');
   const [summary, setSummary] = useState(null);
 
   const load = async () => {
@@ -38,8 +40,27 @@ export default function ExpensesAdmin() {
   };
 
   const handleReimburse = async (id, reimbursed, reference) => {
-    await api.patch(`/expenses/${id}/reimburse`, { reimbursed, reimbursementReference: reference });
-    load();
+    setSavingReimbursement(true);
+    setReimbursementError('');
+    try {
+      await api.patch(`/expenses/${id}/reimburse`, { reimbursed, reimbursementReference: reference });
+      setReimburseModal(null);
+      try {
+        await load();
+      } catch {
+        setReimbursementError('Reimbursement saved. Refresh the page to see the updated expenses.');
+      }
+    } catch (err) {
+      setReimbursementError(err.response?.data?.message || 'Could not update the reimbursement. Please try again.');
+    } finally {
+      setSavingReimbursement(false);
+    }
+  };
+
+  const closeReimburseModal = () => {
+    if (savingReimbursement) return;
+    setReimburseModal(null);
+    setReimbursementError('');
   };
 
   const total = expenses.reduce((a, e) => a + e.amount, 0);
@@ -47,6 +68,9 @@ export default function ExpensesAdmin() {
   return (
     <div>
       <PageHeader title="Expenses" subtitle="Review and approve employee expenses" />
+      {reimbursementError && !reimburseModal && (
+        <p role="alert" className="mb-4 text-sm text-red-600">{reimbursementError}</p>
+      )}
 
       {/* Filters */}
       <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 mb-4 grid grid-cols-2 md:grid-cols-6 gap-3">
@@ -102,7 +126,7 @@ export default function ExpensesAdmin() {
       {/* Summary */}
       <div className="bg-primary-50 border border-primary-100 rounded-xl px-5 py-3 mb-4 flex items-center justify-between">
         <span className="text-sm text-primary-700">{expenses.length} expense(s) found</span>
-        <span className="font-semibold text-primary-900">Total: ₹{total.toLocaleString()}</span>
+        <span className="font-semibold text-primary-900">Total claims: ₹{total.toLocaleString()}</span>
       </div>
 
       {/* Table */}
@@ -145,13 +169,17 @@ export default function ExpensesAdmin() {
                         <span className="text-xs font-medium text-green-600">
                           {e.reimbursedAt ? new Date(e.reimbursedAt).toLocaleDateString() : 'Reimbursed'}
                         </span>
-                        <button onClick={() => handleReimburse(e._id, false)} title="Undo reimbursement"
+                        <button onClick={() => handleReimburse(e._id, false)} title="Undo reimbursement" disabled={savingReimbursement}
                           className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded">
                           <Undo2 size={13} />
                         </button>
                       </div>
                     ) : (
-                      <button onClick={() => { setReimburseModal(e._id); setReimburseRef(''); }}
+                      <button disabled={savingReimbursement} onClick={() => {
+                        setReimburseModal(e);
+                        setReimburseRef('');
+                        setReimbursementError('');
+                      }}
                         className="text-xs font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1">
                         <Banknote size={14} /> Mark Reimbursed
                       </button>
@@ -203,16 +231,22 @@ export default function ExpensesAdmin() {
       </Modal>
 
       {/* Mark Reimbursed Modal */}
-      <Modal open={!!reimburseModal} onClose={() => setReimburseModal(null)} title="Mark as Reimbursed" size="sm">
+      <Modal open={!!reimburseModal} onClose={closeReimburseModal} title="Mark as Reimbursed" size="sm">
         <div className="space-y-4">
+          {reimburseModal && (
+            <p className="text-sm text-gray-600">
+              This will deduct ₹{reimburseModal.amount.toLocaleString()} from the amount awaiting reimbursement.
+            </p>
+          )}
           <FormField label="Payment reference (optional)">
-            <input value={reimburseRef} onChange={e => setReimburseRef(e.target.value)} className={inputCls} placeholder="e.g. UTR / cheque number" />
+            <input value={reimburseRef} onChange={e => setReimburseRef(e.target.value)} disabled={savingReimbursement} className={inputCls} placeholder="e.g. UTR / cheque number" />
           </FormField>
+          {reimbursementError && <p role="alert" className="text-sm text-red-600">{reimbursementError}</p>}
           <div className="flex justify-end gap-3">
-            <button onClick={() => setReimburseModal(null)} className="px-4 py-2 text-sm border rounded-lg">Cancel</button>
-            <button onClick={() => { handleReimburse(reimburseModal, true, reimburseRef); setReimburseModal(null); }}
-              className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700">
-              Confirm Reimbursed
+            <button onClick={closeReimburseModal} disabled={savingReimbursement} className="px-4 py-2 text-sm border rounded-lg">Cancel</button>
+            <button onClick={() => handleReimburse(reimburseModal._id, true, reimburseRef)} disabled={savingReimbursement}
+              className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-60">
+              {savingReimbursement ? 'Saving…' : 'Confirm Reimbursed'}
             </button>
           </div>
         </div>
