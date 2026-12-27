@@ -3,8 +3,6 @@ import { CheckCircle2, XCircle, Paperclip, Banknote, Undo2 } from 'lucide-react'
 import { PageHeader, Modal, FormField, inputCls, selectCls, StatusBadge } from '../../components/ui/index';
 import api from '../../api/axios';
 
-const TYPES = ['travel', 'local_travel', 'food', 'accommodation', 'other'];
-
 export default function ExpensesAdmin() {
   const [expenses, setExpenses] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -21,9 +19,11 @@ export default function ExpensesAdmin() {
   const load = async () => {
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([k, v]) => v && params.append(k, v));
-    const { data } = await api.get(`/expenses?${params}`);
+    const [{ data }, { data: summaryData }] = await Promise.all([
+      api.get(`/expenses?${params}`),
+      api.get(`/expenses/summary?${params}`),
+    ]);
     setExpenses(data);
-    const { data: summaryData } = await api.get(`/expenses/summary?${params}`);
     setSummary(summaryData);
   };
 
@@ -73,7 +73,7 @@ export default function ExpensesAdmin() {
       )}
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 mb-4 grid grid-cols-2 md:grid-cols-6 gap-3">
+      <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 mb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
         <select value={filters.employeeId} onChange={e => setFilters({ ...filters, employeeId: e.target.value })} className={selectCls}>
           <option value="">All Employees</option>
           {employees.map(e => <option key={e._id} value={e._id}>{e.name}</option>)}
@@ -130,46 +130,29 @@ export default function ExpensesAdmin() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
-        <table className="w-full text-sm">
+      <div role="region" aria-label="Expense claims table" tabIndex={0}
+        className="max-w-full overflow-x-auto rounded-xl border border-gray-100 bg-white shadow-sm focus-visible:outline focus-visible:outline-primary-600">
+        <table className="w-full min-w-[64rem] text-sm">
           <thead className="bg-gray-50 border-b">
             <tr>
-              {['Date', 'Employee', 'Client', 'Type', 'Reimbursement', 'Amount', 'Description', 'Bill', 'Status', 'Reimbursed', 'Actions'].map(h => (
-                <th key={h} className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{h}</th>
+              {['Employee', 'Amount', 'Payment', 'Status', 'Date', 'Client', 'Type', 'Reimbursement', 'Description', 'Bill', 'Actions'].map(h => (
+                <th key={h} scope="col" className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-50">
             {expenses.map(e => (
               <tr key={e._id} className="hover:bg-gray-50">
-                <td className="px-4 py-3 text-gray-600">{new Date(e.date).toLocaleDateString()}</td>
                 <td className="px-4 py-3 font-medium">{e.employeeId?.name}</td>
-                <td className="px-4 py-3 text-gray-600">{e.clientId?.name || '-'}</td>
-                <td className="px-4 py-3 text-gray-600 capitalize">{e.type.replace('_', ' ')}</td>
-                <td className="px-4 py-3">
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${e.reimbursementType === 'non_reimbursable' ? 'bg-gray-100 text-gray-500' : 'bg-blue-50 text-blue-600'}`}>
-                    {e.reimbursementType === 'non_reimbursable' ? 'Non Reimb.' : 'Reimbursable'}
-                  </span>
-                </td>
-                <td className="px-4 py-3 font-medium">₹{e.amount.toLocaleString()}</td>
-                <td className="px-4 py-3 text-gray-600 max-w-xs truncate">{e.description || '-'}</td>
-                <td className="px-4 py-3">
-                  {e.billAttachment ? (
-                    <a href={`/uploads/${e.billAttachment}`} target="_blank" rel="noreferrer"
-                      className="text-primary-600 hover:text-primary-700 flex items-center gap-1">
-                      <Paperclip size={14} /> View
-                    </a>
-                  ) : <span className="text-gray-300">—</span>}
-                </td>
-                <td className="px-4 py-3"><StatusBadge status={e.status} /></td>
-                <td className="px-4 py-3">
+                <td className="whitespace-nowrap px-4 py-3 font-medium">₹{e.amount.toLocaleString()}</td>
+                <td className="whitespace-nowrap px-4 py-3">
                   {e.status === 'approved' && e.reimbursementType !== 'non_reimbursable' ? (
                     e.isReimbursed ? (
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-medium text-green-600">
-                          {e.reimbursedAt ? new Date(e.reimbursedAt).toLocaleDateString() : 'Reimbursed'}
+                          Paid{e.reimbursedAt && ` · ${new Date(e.reimbursedAt).toLocaleDateString()}`}
                         </span>
-                        <button onClick={() => handleReimburse(e._id, false)} title="Undo reimbursement" disabled={savingReimbursement}
+                        <button onClick={() => handleReimburse(e._id, false)} title="Undo payment" aria-label="Undo payment" disabled={savingReimbursement}
                           className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded">
                           <Undo2 size={13} />
                         </button>
@@ -180,13 +163,31 @@ export default function ExpensesAdmin() {
                         setReimburseRef('');
                         setReimbursementError('');
                       }}
-                        className="text-xs font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1">
-                        <Banknote size={14} /> Mark Reimbursed
+                        className="flex items-center gap-1.5 rounded-md bg-primary-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-primary-700 disabled:opacity-60">
+                        <Banknote size={14} /> Mark as Paid
                       </button>
                     )
                   ) : (
                     <span className="text-xs text-gray-300">—</span>
                   )}
+                </td>
+                <td className="px-4 py-3"><StatusBadge status={e.status} /></td>
+                <td className="whitespace-nowrap px-4 py-3 text-gray-600">{new Date(e.date).toLocaleDateString()}</td>
+                <td className="px-4 py-3 text-gray-600">{e.clientId?.name || '-'}</td>
+                <td className="px-4 py-3 text-gray-600 capitalize">{e.type.replace('_', ' ')}</td>
+                <td className="whitespace-nowrap px-4 py-3">
+                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${e.reimbursementType === 'non_reimbursable' ? 'bg-gray-100 text-gray-500' : 'bg-blue-50 text-blue-600'}`}>
+                    {e.reimbursementType === 'non_reimbursable' ? 'Non Reimb.' : 'Reimbursable'}
+                  </span>
+                </td>
+                <td className="max-w-xs break-words px-4 py-3 text-gray-600">{e.description || '-'}</td>
+                <td className="px-4 py-3">
+                  {e.billAttachment ? (
+                    <a href={`/uploads/${e.billAttachment}`} target="_blank" rel="noreferrer"
+                      className="text-primary-600 hover:text-primary-700 flex items-center gap-1">
+                      <Paperclip size={14} /> View
+                    </a>
+                  ) : <span className="text-gray-300">—</span>}
                 </td>
                 <td className="px-4 py-3">
                   {e.status === 'pending' && (
@@ -230,8 +231,7 @@ export default function ExpensesAdmin() {
         </div>
       </Modal>
 
-      {/* Mark Reimbursed Modal */}
-      <Modal open={!!reimburseModal} onClose={closeReimburseModal} title="Mark as Reimbursed" size="sm">
+      <Modal open={!!reimburseModal} onClose={closeReimburseModal} title="Mark as Paid" size="sm">
         <div className="space-y-4">
           {reimburseModal && (
             <p className="text-sm text-gray-600">
@@ -246,7 +246,7 @@ export default function ExpensesAdmin() {
             <button onClick={closeReimburseModal} disabled={savingReimbursement} className="px-4 py-2 text-sm border rounded-lg">Cancel</button>
             <button onClick={() => handleReimburse(reimburseModal._id, true, reimburseRef)} disabled={savingReimbursement}
               className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-60">
-              {savingReimbursement ? 'Saving…' : 'Confirm Reimbursed'}
+              {savingReimbursement ? 'Saving…' : 'Confirm Payment'}
             </button>
           </div>
         </div>
