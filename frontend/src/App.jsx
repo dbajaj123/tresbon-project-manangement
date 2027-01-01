@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import useAuthStore from './store/authStore';
 
@@ -25,6 +25,8 @@ import Stages from './pages/admin/Stages';
 import SchedulerAdmin from './pages/admin/Scheduler';
 import ExpensesAdmin from './pages/admin/Expenses';
 import Reports from './pages/admin/Reports';
+// Lazy-loaded: pulls in xlsx + jszip, which are large
+const Certificates = lazy(() => import('./pages/admin/Certificates'));
 
 // Employee
 import EmpDashboard from './pages/employee/Dashboard';
@@ -81,6 +83,9 @@ export default function App() {
           <Route path="scheduler" element={<SchedulerAdmin />} />
           <Route path="expenses" element={<ExpensesAdmin />} />
           <Route path="reports" element={<Reports />} />
+          <Route path="certificates" element={
+            <Suspense fallback={<div className="text-gray-400">Loading...</div>}><Certificates /></Suspense>
+          } />
         </Route>
 
         {/* Employee */}

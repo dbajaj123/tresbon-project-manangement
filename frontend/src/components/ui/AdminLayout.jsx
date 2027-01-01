@@ -2,7 +2,7 @@ import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import useAuthStore from '../../store/authStore';
 import {
   LayoutDashboard, Users, Building2, BookOpen, Layers,
-  CalendarDays, Receipt, BarChart3, LogOut, ClipboardList
+  CalendarDays, Receipt, BarChart3, LogOut, ClipboardList, Award
 } from 'lucide-react';
 
 const nav = [
@@ -14,6 +14,7 @@ const nav = [
   { to: '/admin/scheduler', label: 'Scheduler', icon: CalendarDays },
   { to: '/admin/expenses', label: 'Expenses', icon: Receipt },
   { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
+  { to: '/admin/certificates', label: 'Certificates', icon: Award },
 ];
 
 export default function AdminLayout() {
